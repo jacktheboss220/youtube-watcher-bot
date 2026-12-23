@@ -15,6 +15,7 @@ async function scan() {
   const key = channelTab(location.href);
   const ids = new Set();
   const seen = new Set(); // already watched according to YouTube
+  const lengths = {}; // seconds, where the thumbnail shows it (Shorts do not)
   let limit = 0; // only the first N videos of the tab; 0 = all
   stopScan = false;
   found = 0;
@@ -27,6 +28,9 @@ async function scan() {
       if (!id) continue;
       ids.add(id);
       if (parseFloat(link.querySelector(RED_BAR)?.style.width) >= 90) seen.add(id);
+      // Thumbnail links only: a title can contain something that looks like a time.
+      const length = link.querySelector('img, yt-thumbnail-view-model') ? parseLength(link.textContent) : 0;
+      if (length) lengths[id] = length;
     }
     if (ids.size > before) idle = 0;
     found = ids.size;
@@ -38,7 +42,7 @@ async function scan() {
     await sleep(1500);
   }
   const list = [...ids].slice(0, limit || undefined);
-  if (key && list.length) await tell({ type: 'found', key, ids: list, seen: list.filter((id) => seen.has(id)) });
+  if (key && list.length) await tell({ type: 'found', key, ids: list, seen: list.filter((id) => seen.has(id)), lengths });
   return list.length;
 }
 
@@ -100,7 +104,7 @@ function watch(id) {
     last = video.currentTime;
     if (!isWatched({ played, duration: video.duration, ended: video.ended, live })) return;
     done = true;
-    tell({ type: 'watched', id });
+    tell({ type: 'watched', id, length: live ? 0 : Math.round(video.duration) }); // the exact length, Shorts included
   };
 
   document.addEventListener('timeupdate', onProgress, true);

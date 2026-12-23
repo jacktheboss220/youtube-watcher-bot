@@ -43,6 +43,18 @@ test('picks the wanted quality, or the best below it', () => {
   assert.equal(lib.pickQuality([], 'hd720'), null);
 });
 
+test('reads video lengths and adds them up', () => {
+  assert.equal(lib.parseLength('4:05'), 245);
+  assert.equal(lib.parseLength(' 1:02:47 '), 3767);
+  assert.equal(lib.parseLength('LIVE'), 0);
+  assert.deepEqual(lib.totalSeconds(['a', 'b'], { a: 100, b: 20 }), { seconds: 120, estimated: false });
+  assert.deepEqual(lib.totalSeconds(['a', 'x'], { a: 100 }), { seconds: 200, estimated: true });
+  assert.deepEqual(lib.totalSeconds(['x', 'y'], {}, 60), { seconds: 120, estimated: true });
+  assert.equal(lib.formatTime({ seconds: 3900, estimated: false }), '1 h 5 min');
+  assert.equal(lib.formatTime({ seconds: 90, estimated: true }), '≈ 2 min');
+  assert.equal(lib.formatTime({ seconds: 0, estimated: false }), '');
+});
+
 // Loads background.js against a fake chrome API.
 function start() {
   const data = {};
@@ -100,8 +112,9 @@ test('plays the queue one at a time and remembers what was watched', async () =>
   listeners.changed({ quality: { newValue: 'hd720' } });
   await send({ type: 'none' });
   assert.equal(log.at(-1), 'quality hd720');
-  await send({ type: 'watched', id: 'one' }, 7);
-  await send({ type: 'watched', id: 'one' }, 7); // a repeat must not skip "two"
+  await send({ type: 'watched', id: 'one', length: 63 }, 7);
+  await send({ type: 'watched', id: 'one', length: 63 }, 7); // a repeat must not skip "two"
+  assert.deepEqual(data.lengths, { one: 63 });
   assert.deepEqual(data.job.queue, ['two', 'three']);
 
   listeners.alarm({ name: 'stuck' }); // "two" never played: move on, leave it unwatched

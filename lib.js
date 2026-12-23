@@ -25,6 +25,25 @@ const mapSquares = (ids, watched, max) => {
   });
 };
 
+// A thumbnail's time label, "4:05" or "1:02:03", in seconds. 0 if there is none.
+const parseLength = (text) =>
+  (text.match(/(?:\d+:)?\d{1,2}:\d\d/)?.[0].split(':') ?? []).reduce((total, part) => total * 60 + Number(part), 0);
+
+// Total length of these videos. One of unknown length counts as the average known one, else as `guess`.
+const totalSeconds = (ids, lengths, guess = 0) => {
+  const known = ids.map((id) => lengths[id]).filter(Boolean);
+  const sum = known.reduce((a, b) => a + b, 0);
+  const missing = ids.length - known.length;
+  return { seconds: sum + missing * (known.length ? sum / known.length : guess), estimated: missing > 0 };
+};
+
+const formatTime = ({ seconds, estimated }) => {
+  const minutes = Math.round(seconds / 60);
+  if (!minutes) return '';
+  const text = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return estimated ? `≈ ${text}` : text;
+};
+
 const QUALITY_ORDER = ['tiny', 'small', 'medium', 'large', 'hd720', 'hd1080', 'hd1440', 'hd2160', 'highres'];
 
 // offered: the player's list, best first. wanted: 'lowest', a level such as 'hd720', or 'premium' (1080p Premium).
@@ -40,4 +59,4 @@ const pickQuality = (offered, wanted) => {
   return best ? { quality: best.quality, formatId: null } : null;
 };
 
-if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares, pickQuality };
+if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares, pickQuality, parseLength, totalSeconds, formatTime };

@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const send = (message) => chrome.runtime.sendMessage(message);
-const read = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, speed: 1, muted: true, limit: 0, quality: 'lowest' });
+const read = () => chrome.storage.local.get({ watched: {}, lists: {}, lengths: {}, job: null, speed: 1, muted: true, limit: 0, quality: 'lowest' });
 const TAB_NAMES = { videos: 'Videos', shorts: 'Shorts', streams: 'Live' };
 
 let key = null; // "@name/videos" when the current tab is a channel tab
@@ -31,8 +31,20 @@ function drawMap(list, watched, current) {
   }));
 }
 
+function drawTimes(shown, list, watched, lengths, job, speed) {
+  const guess = shown?.endsWith('/shorts') ? 60 : 0; // Shorts thumbnails show no length
+  const togo = job ? job.queue : list ? unwatched(list, watched) : [];
+  const { seconds, estimated } = totalSeconds(togo, lengths, guess);
+  $('left-time').textContent = formatTime({ seconds: seconds / speed, estimated });
+  const done = formatTime(totalSeconds(list ? list.filter((id) => watched[id]) : [], lengths, guess));
+  $('done-time').textContent = done && `${done} watched`;
+  // All channels together: only videos whose length is known.
+  const all = formatTime(totalSeconds(Object.keys(watched).filter((id) => lengths[id]), lengths));
+  $('total').textContent = all && `${all} watched in all`;
+}
+
 async function render() {
-  const { watched, lists, job, speed, muted, limit, quality } = await read();
+  const { watched, lists, lengths, job, speed, muted, limit, quality } = await read();
   const shown = job ? job.key : key;
   const list = scanning ? null : lists[shown]?.slice(0, limit || undefined) ?? null;
   const left = list ? unwatched(list, watched).length : 0;
@@ -49,6 +61,7 @@ async function render() {
   const picture = job ? `https://i.ytimg.com/vi/${job.queue[0]}/mqdefault.jpg` : '';
   if (job && $('thumb').src !== picture) $('thumb').src = picture;
   drawMap(list, watched, job?.queue[0]);
+  drawTimes(shown, list, watched, lengths, job, speed);
 
   document.querySelector(`input[name="speed"][value="${speed}"]`).checked = true;
   document.querySelector(`input[name="quality"][value="${quality}"]`).checked = true;

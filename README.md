@@ -13,6 +13,7 @@ Channel Watcher is a Chrome extension that plays the unwatched videos, Shorts, o
 - Marks a video watched after 90% has played, or when it ends (live streams only when they end)
 - Counts videos that YouTube already shows as watched
 - Puts a "✓ Watched" badge on thumbnails of watched videos
+- Shows how long the remaining videos will take at your speed, and how much you have watched (≈ means estimated; Shorts show no length, so unknown ones count as 1 minute)
 - Skips videos that cannot play, such as members-only, removed, or upcoming ones
 - Does not skip ads; ad time is not counted
 - Does not like, comment, or subscribe

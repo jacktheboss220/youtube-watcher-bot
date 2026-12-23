@@ -1,8 +1,9 @@
 importScripts('lib.js');
 
-// Storage: watched {videoId: time}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId}, speed, muted, limit, quality
+// Storage: watched {videoId: time}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId},
+// lengths {videoId: seconds}, speed, muted, limit, quality
 const STUCK = 'stuck';
-const get = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, muted: true, limit: 0, quality: 'lowest' });
+const get = () => chrome.storage.local.get({ watched: {}, lists: {}, lengths: {}, job: null, muted: true, limit: 0, quality: 'lowest' });
 
 // One change at a time, so two events never overwrite each other's storage writes.
 let chain = Promise.resolve();
@@ -72,7 +73,7 @@ async function applyQuality(tabId) {
 const CANNOT_PLAY = ['UNPLAYABLE', 'ERROR', 'LIVE_STREAM_OFFLINE'];
 
 async function handle(message, sender) {
-  const { job, lists, watched } = await get();
+  const { job, lists, watched, lengths } = await get();
   const mine = Boolean(job) && sender.tab?.id === job.tabId;
   const current = mine && message.id === job.queue[0];
 
@@ -83,7 +84,10 @@ async function handle(message, sender) {
     await next(false); // skipped but not marked, so it plays next time if it opens up
     return false;
   }
-  if (message.type === 'watched' && current) await next(true);
+  if (message.type === 'watched' && current) {
+    if (message.length) await chrome.storage.local.set({ lengths: { ...lengths, [message.id]: message.length } });
+    await next(true);
+  }
   if (message.type === 'playing' && mine) {
     await chrome.alarms.clear(STUCK);
     await applyQuality(job.tabId);
@@ -91,7 +95,11 @@ async function handle(message, sender) {
   if (message.type === 'found') {
     // Videos YouTube already shows as watched count too.
     const seen = Object.fromEntries((message.seen ?? []).map((id) => [id, Date.now()]));
-    await chrome.storage.local.set({ lists: { ...lists, [message.key]: message.ids }, watched: { ...seen, ...watched } });
+    await chrome.storage.local.set({
+      lists: { ...lists, [message.key]: message.ids },
+      watched: { ...seen, ...watched },
+      lengths: { ...lengths, ...message.lengths },
+    });
   }
   if (message.type === 'go') await go(message.key);
   if (message.type === 'skip') await next(false);

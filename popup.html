@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Channel Watcher</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f8fb; --ink: #18212d; --muted: #586575; --line: #d5dce5; --empty: #dde3eb; --seen: #2f5fd0; --on-seen: #fff; --now: #e08600; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171d26; --ink: #e9eef5; --muted: #9dabbc; --line: #333d4b; --empty: #2c3542; --seen: #7ea2ff; --on-seen: #101827; --now: #ffb43d; }
+  }
+  body { width: 296px; margin: 0; padding: 14px 16px 16px; background: var(--bg); color: var(--ink); font: 13px/1.45 "Segoe UI Variable Text", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+  h1 { margin: 0; font: 600 22px/1.25 "Segoe UI Variable Display", system-ui, sans-serif; }
+  p { margin: 0; }
+  #channel, #detail, #live-note { color: var(--muted); }
+  #channel { margin-bottom: 8px; overflow-wrap: anywhere; }
+  #thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; margin-bottom: 10px; background: var(--empty); }
+  #map { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin-top: 12px; }
+  #map i { aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--seen) calc(var(--part) * 100%), var(--empty)); }
+  #map i.now { background: var(--now); }
+  fieldset { display: flex; margin: 16px 0 0; padding: 0; border: 0; }
+  legend { float: left; width: 48px; padding: 5px 0; }
+  fieldset label { flex: 1; text-align: center; cursor: pointer; }
+  fieldset input { position: absolute; opacity: 0; }
+  fieldset span { display: block; padding: 5px 0; border: 1px solid var(--line); margin-left: -1px; }
+  fieldset label:first-of-type span { border-radius: 6px 0 0 6px; }
+  fieldset label:last-of-type span { border-radius: 0 6px 6px 0; }
+  fieldset input:checked + span { background: var(--seen); border-color: var(--seen); color: var(--on-seen); }
+  fieldset input:focus-visible + span, button:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; position: relative; }
+  #live-note { margin-top: 6px; }
+  #actions { display: flex; gap: 8px; margin-top: 14px; }
+  button { flex: 1; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { border-color: var(--seen); }
+  #go { background: var(--seen); border-color: var(--seen); color: var(--on-seen); }
+</style>
+<p id="channel" hidden></p>
+<img id="thumb" alt="Thumbnail of the video now playing" hidden>
+<div role="status">
+  <h1 id="title"></h1>
+  <p id="detail"></p>
+</div>
+<div id="map" role="img" hidden></div>
+<fieldset id="speeds">
+  <legend>Speed</legend>
+  <label><input type="radio" name="speed" value="1"><span>1×</span></label>
+  <label><input type="radio" name="speed" value="1.25"><span>1.25×</span></label>
+  <label><input type="radio" name="speed" value="1.5"><span>1.5×</span></label>
+  <label><input type="radio" name="speed" value="1.75"><span>1.75×</span></label>
+  <label><input type="radio" name="speed" value="2"><span>2×</span></label>
+</fieldset>
+<p id="live-note" hidden>Streams that are live right now stay at 1×.</p>
+<div id="actions">
+  <button id="go" hidden></button>
+  <button id="skip" hidden>Skip video</button>
+  <button id="stop" hidden>Stop</button>
+</div>
+<script src="lib.js"></script>
+<script src="popup.js"></script>
+</html>

@@ -1,0 +1,93 @@
+// Run: node test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const lib = require('./lib.js');
+
+test('reads channel tabs and video ids', () => {
+  assert.equal(lib.channelTab('https://www.youtube.com/@name/shorts'), '@name/shorts');
+  assert.equal(lib.channelTab('https://www.youtube.com/channel/UC123/streams/'), 'channel/UC123/streams');
+  assert.equal(lib.channelTab('https://www.youtube.com/@name'), null);
+  assert.equal(lib.videoId('/watch?v=abcdefghijk&t=5s'), 'abcdefghijk');
+  assert.equal(lib.videoId('/shorts/abc_def-hij'), 'abc_def-hij');
+  assert.equal(lib.videoId('/@name/videos'), null);
+});
+
+test('watched after 90% played, live only at the end', () => {
+  const video = { played: 90, duration: 100, ended: false, live: false };
+  assert.ok(lib.isWatched(video));
+  assert.ok(!lib.isWatched({ ...video, played: 89 }));
+  assert.ok(!lib.isWatched({ ...video, live: true }));
+  assert.ok(lib.isWatched({ ...video, played: 0, ended: true }));
+});
+
+test('map has one square per video, grouped when there are too many', () => {
+  const watched = { a: 1, b: 1, c: 1 };
+  assert.deepEqual(lib.mapSquares(['a', 'd'], watched, 240).map((s) => s.part), [1, 0]);
+  const grouped = lib.mapSquares(['a', 'b', 'c', 'd', 'e'], watched, 2);
+  assert.deepEqual(grouped.map((s) => s.ids), [['a', 'b'], ['c', 'd', 'e']]);
+  assert.equal(grouped[0].part, 1);
+  assert.deepEqual(lib.mapSquares([], watched, 240), []);
+});
+
+// Loads background.js against a fake chrome API.
+function start() {
+  const data = {};
+  const listeners = {};
+  const log = [];
+  const event = (name) => ({ addListener: (fn) => { listeners[name] = fn; } });
+  const chrome = {
+    storage: { local: {
+      get: async (defaults) => structuredClone({ ...defaults, ...data }),
+      set: async (values) => { Object.assign(data, structuredClone(values)); },
+      remove: async (name) => { delete data[name]; },
+    } },
+    windows: { create: async () => ({ tabs: [{ id: 7 }] }) },
+    tabs: {
+      update: async (id, change) => { log.push(change); },
+      remove: async () => { log.push('closed'); },
+      onRemoved: event('removed'),
+    },
+    alarms: { create: async () => {}, clear: async () => {}, onAlarm: event('alarm') },
+    scripting: { executeScript: async () => { log.push('quality'); } },
+    runtime: { onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
+  };
+  const context = vm.createContext({ chrome, console, URL });
+  context.importScripts = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
+  context.importScripts('background.js');
+  const send = (message, tabId) => new Promise((reply) => listeners.message(message, tabId ? { tab: { id: tabId } } : {}, reply));
+  return { data, listeners, log, send };
+}
+
+test('plays the queue one at a time and remembers what was watched', async () => {
+  const { data, listeners, log, send } = start();
+  await send({ type: 'found', key: '@a/videos', ids: ['one', 'two', 'three'] });
+  await send({ type: 'go', key: '@a/videos' });
+  assert.equal(log[0].muted, true);
+  assert.equal(log[1].url, lib.watchUrl('one'));
+  assert.equal(await send({ type: 'whoami', id: 'one' }, 7), true);
+  assert.equal(await send({ type: 'whoami', id: 'one' }, 8), false);
+
+  await send({ type: 'watched', id: 'one' }, 8); // another tab cannot mark anything
+  assert.deepEqual(data.watched, undefined);
+  await send({ type: 'playing' }, 7);
+  assert.equal(log.at(-1), 'quality');
+  await send({ type: 'watched', id: 'one' }, 7);
+  await send({ type: 'watched', id: 'one' }, 7); // a repeat must not skip "two"
+  assert.deepEqual(data.job.queue, ['two', 'three']);
+
+  listeners.alarm({ name: 'stuck' }); // "two" never played: move on, leave it unwatched
+  await send({ type: 'none' });
+  assert.deepEqual(data.job.queue, ['three']);
+  await send({ type: 'watched', id: 'three' }, 7);
+  assert.equal(data.job, undefined);
+  assert.equal(log.at(-1), 'closed');
+  assert.deepEqual(Object.keys(data.watched), ['one', 'three']);
+
+  await send({ type: 'go', key: '@a/videos' }); // only the unwatched one is queued again
+  assert.deepEqual(data.job.queue, ['two']);
+  await send({ type: 'stop' });
+  assert.equal(data.job, undefined);
+});

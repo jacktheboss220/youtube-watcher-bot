@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Channel Watcher",
+  "version": "1.0",
+  "description": "Plays a channel's unwatched videos one at a time and remembers which are done.",
+  "permissions": ["storage", "alarms", "scripting"],
+  "host_permissions": ["https://www.youtube.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://www.youtube.com/*"], "js": ["lib.js", "content.js"] }],
+  "action": { "default_popup": "popup.html" }
+}

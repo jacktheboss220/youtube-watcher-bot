@@ -6,7 +6,8 @@ Channel Watcher is a Chrome extension that plays the unwatched videos, Shorts, o
 
 - Scans a channel's Videos, Shorts, or Live tab when you ask it to, and can be stopped midway
 - Takes all videos on the tab, or only the first N
-- Plays them one at a time in a separate window, at the lowest quality on offer
+- Plays them one at a time in a separate window
+- Quality: lowest (default), 720p, 1080p, 1080p Premium, 2K, or 4K, with 60 fps when the video has it; if a video lacks your choice, the best one below it plays
 - Muted by default, with a switch to turn sound on
 - Playback speeds from 1x to 2x (ads and streams that are live now stay at 1x)
 - Marks a video watched after 90% has played, or when it ends (live streams only when they end)
@@ -31,7 +32,7 @@ After updating the code, click the reload icon on the extension's card, then rel
 
 1. Open a channel's **Videos**, **Shorts**, or **Live** tab.
 2. Click the extension icon, then **Scan videos**. Stay on the tab while it scans.
-3. Choose how many videos (10, 25, 50, 100, All, or type a number), the speed, and mute.
+3. Choose how many videos (10, 25, 50, 100, All, or type a number), the speed, quality, and mute.
 4. Click **Watch**. Use **Skip video** or **Stop** while it plays.
 
 Videos play in the order the page shows. For oldest first, pick **Oldest** on the channel page before scanning.

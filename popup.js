@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const send = (message) => chrome.runtime.sendMessage(message);
-const read = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, speed: 1, muted: true, limit: 0 });
+const read = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, speed: 1, muted: true, limit: 0, quality: 'lowest' });
 const TAB_NAMES = { videos: 'Videos', shorts: 'Shorts', streams: 'Live' };
 
 let key = null; // "@name/videos" when the current tab is a channel tab
@@ -23,7 +23,7 @@ function drawMap(list, watched, current) {
   $('map').hidden = !list;
   if (!list) return;
   $('map').ariaLabel = `${list.length - unwatched(list, watched).length} of ${list.length} watched`;
-  $('map').replaceChildren(...mapSquares(list, watched, 192).map(({ ids, part }) => {
+  $('map').replaceChildren(...mapSquares(list, watched, 96).map(({ ids, part }) => {
     const square = document.createElement('i');
     square.style.setProperty('--part', part);
     if (ids.includes(current)) square.className = 'now';
@@ -32,7 +32,7 @@ function drawMap(list, watched, current) {
 }
 
 async function render() {
-  const { watched, lists, job, speed, muted, limit } = await read();
+  const { watched, lists, job, speed, muted, limit, quality } = await read();
   const shown = job ? job.key : key;
   const list = scanning ? null : lists[shown]?.slice(0, limit || undefined) ?? null;
   const left = list ? unwatched(list, watched).length : 0;
@@ -50,7 +50,9 @@ async function render() {
   if (job && $('thumb').src !== picture) $('thumb').src = picture;
   drawMap(list, watched, job?.queue[0]);
 
-  document.querySelector(`input[value="${speed}"]`).checked = true;
+  document.querySelector(`input[name="speed"][value="${speed}"]`).checked = true;
+  document.querySelector(`input[name="quality"][value="${quality}"]`).checked = true;
+  $('premium-note').hidden = quality !== 'premium';
   $('live-note').hidden = !shown?.endsWith('/streams');
   $('muted').checked = muted;
   $('amount').hidden = !key || Boolean(job);
@@ -69,6 +71,7 @@ async function render() {
 for (const type of ['go', 'skip', 'stop']) $(type).onclick = () => send({ type, key });
 $('speeds').onchange = ({ target }) => chrome.storage.local.set({ speed: Number(target.value) });
 $('muted').onchange = ({ target }) => chrome.storage.local.set({ muted: target.checked });
+$('qualities').onchange = ({ target }) => chrome.storage.local.set({ quality: target.value });
 // Saved as you type, so the count and the Watch button always match the box.
 const saveLimit = (limit) => chrome.storage.local.set({ limit });
 $('limit').oninput = ({ target }) => saveLimit(Math.max(0, Math.floor(target.valueAsNumber) || 0));

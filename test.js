@@ -32,6 +32,17 @@ test('map has one square per video, grouped when there are too many', () => {
   assert.deepEqual(lib.mapSquares([], watched, 240), []);
 });
 
+test('picks the wanted quality, or the best below it', () => {
+  const offered = ['hd1080', 'hd1080', 'hd720', 'small'].map((quality, i) => ({ quality, qualityLabel: i ? quality : '1080p Premium', formatId: String(i), isPlayable: true }));
+  assert.deepEqual(lib.pickQuality(offered, 'lowest'), { quality: 'small', formatId: null });
+  assert.deepEqual(lib.pickQuality(offered, 'hd720'), { quality: 'hd720', formatId: null });
+  assert.deepEqual(lib.pickQuality(offered, 'hd2160'), { quality: 'hd1080', formatId: null }); // no 4K here
+  assert.deepEqual(lib.pickQuality(offered, 'premium'), { quality: 'hd1080', formatId: '0' });
+  offered[0].isPlayable = false; // not a Premium member: plain 1080p
+  assert.deepEqual(lib.pickQuality(offered, 'premium'), { quality: 'hd1080', formatId: null });
+  assert.equal(lib.pickQuality([], 'hd720'), null);
+});
+
 // Loads background.js against a fake chrome API.
 function start() {
   const data = {};
@@ -52,8 +63,9 @@ function start() {
       onUpdated: event('updated'),
     },
     alarms: { create: async () => {}, clear: async () => {}, onAlarm: event('alarm') },
-    scripting: { executeScript: async ({ func }) => {
-      if (func.name === 'forceLowestQuality') log.push('quality');
+    scripting: { executeScript: async ({ func, args }) => {
+      if (func.name === 'readQualities') return [{ result: [{ quality: 'hd720', qualityLabel: '720p' }, { quality: 'tiny', qualityLabel: '144p' }] }];
+      if (func.name === 'setQuality') { log.push(`quality ${args[0]}`); return [{}]; }
       return [{ result: data.status }]; // what YouTube says about the page's video
     } },
     runtime: { onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
@@ -82,7 +94,12 @@ test('plays the queue one at a time and remembers what was watched', async () =>
   await send({ type: 'watched', id: 'one' }, 8); // another tab cannot mark anything
   assert.deepEqual(data.watched, {});
   await send({ type: 'playing' }, 7);
-  assert.equal(log.at(-1), 'quality');
+  assert.equal(log.at(-1), 'quality tiny');
+
+  data.quality = 'hd720'; // the quality buttons reach the video already playing
+  listeners.changed({ quality: { newValue: 'hd720' } });
+  await send({ type: 'none' });
+  assert.equal(log.at(-1), 'quality hd720');
   await send({ type: 'watched', id: 'one' }, 7);
   await send({ type: 'watched', id: 'one' }, 7); // a repeat must not skip "two"
   assert.deepEqual(data.job.queue, ['two', 'three']);

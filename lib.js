@@ -25,4 +25,19 @@ const mapSquares = (ids, watched, max) => {
   });
 };
 
-if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares };
+const QUALITY_ORDER = ['tiny', 'small', 'medium', 'large', 'hd720', 'hd1080', 'hd1440', 'hd2160', 'highres'];
+
+// offered: the player's list, best first. wanted: 'lowest', a level such as 'hd720', or 'premium' (1080p Premium).
+const pickQuality = (offered, wanted) => {
+  const usable = offered.filter((q) => QUALITY_ORDER.includes(q.quality) && q.isPlayable !== false);
+  const isPremium = (q) => /premium/i.test(q.qualityLabel);
+  const premium = wanted === 'premium' && usable.find((q) => q.quality === 'hd1080' && isPremium(q));
+  if (premium) return { quality: premium.quality, formatId: premium.formatId };
+  const max = QUALITY_ORDER.indexOf(wanted === 'premium' ? 'hd1080' : wanted); // 'lowest' -> -1
+  const normal = usable.filter((q) => !isPremium(q));
+  // The best one not above the choice; if there is none (or "lowest"), the smallest on offer.
+  const best = normal.find((q) => QUALITY_ORDER.indexOf(q.quality) <= max) ?? normal.at(-1);
+  return best ? { quality: best.quality, formatId: null } : null;
+};
+
+if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares, pickQuality };

@@ -1,8 +1,8 @@
 importScripts('lib.js');
 
-// Storage: watched {videoId: time}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId}, speed, muted, limit
+// Storage: watched {videoId: time}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId}, speed, muted, limit, quality
 const STUCK = 'stuck';
-const get = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, muted: true, limit: 0 });
+const get = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, muted: true, limit: 0, quality: 'lowest' });
 
 // One change at a time, so two events never overwrite each other's storage writes.
 let chain = Promise.resolve();
@@ -42,17 +42,29 @@ async function stop() {
   if (job) await chrome.tabs.remove(job.tabId).catch(() => {}); // already closed by the user
 }
 
-// Runs inside the YouTube page. No official quality API exists; this is the player's own method.
-// It remembers the choice, so put the user's saved quality back.
-function forceLowestQuality() {
+// Run a function inside the YouTube page and get its result.
+const inPage = async (tabId, func, ...args) =>
+  (await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args }))[0].result;
+
+// The next two run in the page. No official quality API exists; these are the player's own methods.
+function readQualities() {
+  return document.getElementById('movie_player')?.getAvailableQualityData?.()
+    .map(({ quality, qualityLabel, formatId, isPlayable }) => ({ quality, qualityLabel, formatId, isPlayable }));
+}
+
+// The player remembers the choice, so put the user's saved quality back.
+function setQuality(quality, formatId) {
   const key = 'yt-player-quality';
   const saved = localStorage.getItem(key);
-  const player = document.getElementById('movie_player');
-  // Not every video has 144p (Shorts often start at 240p), so ask for the lowest one on offer.
-  const lowest = player?.getAvailableQualityLevels?.().filter((level) => level !== 'auto').at(-1);
-  if (lowest) player.setPlaybackQualityRange(lowest, lowest);
+  document.getElementById('movie_player').setPlaybackQualityRange(quality, quality, formatId ?? undefined);
   if (saved === null) localStorage.removeItem(key);
   else localStorage.setItem(key, saved);
+}
+
+async function applyQuality(tabId) {
+  const { quality } = await get();
+  const best = pickQuality((await inPage(tabId, readQualities)) ?? [], quality);
+  if (best) await inPage(tabId, setQuality, best.quality, best.formatId);
 }
 
 // What YouTube says when a video cannot play: members-only or blocked, removed, not started yet.
@@ -66,15 +78,15 @@ async function handle(message, sender) {
 
   if (message.type === 'whoami') {
     if (!current) return false;
-    const [page] = await chrome.scripting.executeScript({ target: { tabId: job.tabId }, world: 'MAIN', func: () => window.ytInitialPlayerResponse?.playabilityStatus?.status });
-    if (!CANNOT_PLAY.includes(page.result)) return true;
+    const status = await inPage(job.tabId, () => window.ytInitialPlayerResponse?.playabilityStatus?.status);
+    if (!CANNOT_PLAY.includes(status)) return true;
     await next(false); // skipped but not marked, so it plays next time if it opens up
     return false;
   }
   if (message.type === 'watched' && current) await next(true);
   if (message.type === 'playing' && mine) {
     await chrome.alarms.clear(STUCK);
-    await chrome.scripting.executeScript({ target: { tabId: job.tabId }, world: 'MAIN', func: forceLowestQuality });
+    await applyQuality(job.tabId);
   }
   if (message.type === 'found') {
     // Videos YouTube already shows as watched count too.
@@ -100,12 +112,14 @@ chrome.tabs.onRemoved.addListener((tabId) => serial(async () => {
   if (job?.tabId === tabId) await stop();
 }));
 
-// The popup's mute switch also applies to the video already playing.
+// The popup's mute switch and quality buttons also apply to the video already playing.
 chrome.storage.onChanged.addListener((changes) => {
-  if (!changes.muted) return;
+  if (!changes.muted && !changes.quality) return;
   serial(async () => {
     const { job, muted } = await get();
-    if (job) await chrome.tabs.update(job.tabId, { muted });
+    if (!job) return;
+    if (changes.muted) await chrome.tabs.update(job.tabId, { muted });
+    if (changes.quality) await applyQuality(job.tabId);
   });
 });
 

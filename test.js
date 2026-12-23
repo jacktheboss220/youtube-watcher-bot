@@ -49,6 +49,7 @@ function start() {
       update: async (id, change) => { log.push(change); },
       remove: async () => { log.push('closed'); },
       onRemoved: event('removed'),
+      onUpdated: event('updated'),
     },
     alarms: { create: async () => {}, clear: async () => {}, onAlarm: event('alarm') },
     scripting: { executeScript: async () => { log.push('quality'); } },

@@ -47,7 +47,10 @@ async function stop() {
 function forceLowestQuality() {
   const key = 'yt-player-quality';
   const saved = localStorage.getItem(key);
-  document.getElementById('movie_player')?.setPlaybackQualityRange?.('tiny', 'tiny');
+  const player = document.getElementById('movie_player');
+  // Not every video has 144p (Shorts often start at 240p), so ask for the lowest one on offer.
+  const lowest = player?.getAvailableQualityLevels?.().filter((level) => level !== 'auto').at(-1);
+  if (lowest) player.setPlaybackQualityRange(lowest, lowest);
   if (saved === null) localStorage.removeItem(key);
   else localStorage.setItem(key, saved);
 }
@@ -82,6 +85,14 @@ chrome.tabs.onRemoved.addListener((tabId) => serial(async () => {
   const { job } = await get();
   if (job?.tabId === tabId) await stop();
 }));
+
+// The toolbar icon is disabled by default (manifest) and enabled on YouTube tabs only.
+// Chrome forgets a tab's setting when it navigates, so leaving YouTube disables it again.
+const enableOnYouTube = (tab) => {
+  if (tab.url?.startsWith('https://www.youtube.com/')) chrome.action.enable(tab.id);
+};
+chrome.tabs.onUpdated.addListener((id, change, tab) => enableOnYouTube(tab));
+chrome.runtime.onInstalled.addListener(() => chrome.tabs.query({}).then((tabs) => tabs.forEach(enableOnYouTube)));
 
 // A job cannot survive a browser restart or extension reload: its tab is gone.
 const forgetJob = () => serial(() => chrome.storage.local.remove('job'));

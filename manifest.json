@@ -7,5 +7,5 @@
   "host_permissions": ["https://www.youtube.com/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [{ "matches": ["https://www.youtube.com/*"], "js": ["lib.js", "content.js"] }],
-  "action": { "default_popup": "popup.html" }
+  "action": { "default_popup": "popup.html", "default_state": "disabled" }
 }

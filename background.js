@@ -1,8 +1,8 @@
 importScripts('lib.js');
 
-// Storage: watched {videoId: time}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId}, speed
+// Storage: watched {videoId: time}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId}, speed, muted, limit
 const STUCK = 'stuck';
-const get = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null });
+const get = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, muted: true, limit: 0 });
 
 // One change at a time, so two events never overwrite each other's storage writes.
 let chain = Promise.resolve();
@@ -12,18 +12,18 @@ async function load(job) {
   if (!job.queue.length) return stop();
   await chrome.storage.local.set({ job });
   await chrome.tabs.update(job.tabId, { url: watchUrl(job.queue[0]) });
-  // Upcoming, private and members-only videos never play: move on after 2 minutes.
+  // Backup for anything else that never starts: move on after 2 minutes.
   // shortcut: only covers videos that never start; a stall halfway needs the Skip button.
   await chrome.alarms.create(STUCK, { delayInMinutes: 2 });
 }
 
 async function go(key) {
-  const { watched, lists, job } = await get();
-  const queue = unwatched(lists[key] ?? [], watched);
+  const { watched, lists, job, muted, limit } = await get();
+  const queue = unwatched((lists[key] ?? []).slice(0, limit || undefined), watched);
   if (job || !queue.length) return;
   const { tabs: [tab] } = await chrome.windows.create({ url: 'about:blank' });
   // Mute the tab, not the player, so the user's own YouTube volume is left alone.
-  await chrome.tabs.update(tab.id, { muted: true, autoDiscardable: false });
+  await chrome.tabs.update(tab.id, { muted, autoDiscardable: false });
   await load({ key, queue, total: queue.length, tabId: tab.id });
 }
 
@@ -55,18 +55,32 @@ function forceLowestQuality() {
   else localStorage.setItem(key, saved);
 }
 
+// What YouTube says when a video cannot play: members-only or blocked, removed, not started yet.
+// LOGIN_REQUIRED is left to the 2-minute timer: the bot check uses it too, and would empty the queue.
+const CANNOT_PLAY = ['UNPLAYABLE', 'ERROR', 'LIVE_STREAM_OFFLINE'];
+
 async function handle(message, sender) {
-  const { job, lists } = await get();
+  const { job, lists, watched } = await get();
   const mine = Boolean(job) && sender.tab?.id === job.tabId;
   const current = mine && message.id === job.queue[0];
 
-  if (message.type === 'whoami') return current;
+  if (message.type === 'whoami') {
+    if (!current) return false;
+    const [page] = await chrome.scripting.executeScript({ target: { tabId: job.tabId }, world: 'MAIN', func: () => window.ytInitialPlayerResponse?.playabilityStatus?.status });
+    if (!CANNOT_PLAY.includes(page.result)) return true;
+    await next(false); // skipped but not marked, so it plays next time if it opens up
+    return false;
+  }
   if (message.type === 'watched' && current) await next(true);
   if (message.type === 'playing' && mine) {
     await chrome.alarms.clear(STUCK);
     await chrome.scripting.executeScript({ target: { tabId: job.tabId }, world: 'MAIN', func: forceLowestQuality });
   }
-  if (message.type === 'found') await chrome.storage.local.set({ lists: { ...lists, [message.key]: message.ids } });
+  if (message.type === 'found') {
+    // Videos YouTube already shows as watched count too.
+    const seen = Object.fromEntries((message.seen ?? []).map((id) => [id, Date.now()]));
+    await chrome.storage.local.set({ lists: { ...lists, [message.key]: message.ids }, watched: { ...seen, ...watched } });
+  }
   if (message.type === 'go') await go(message.key);
   if (message.type === 'skip') await next(false);
   if (message.type === 'stop') await stop();
@@ -85,6 +99,15 @@ chrome.tabs.onRemoved.addListener((tabId) => serial(async () => {
   const { job } = await get();
   if (job?.tabId === tabId) await stop();
 }));
+
+// The popup's mute switch also applies to the video already playing.
+chrome.storage.onChanged.addListener((changes) => {
+  if (!changes.muted) return;
+  serial(async () => {
+    const { job, muted } = await get();
+    if (job) await chrome.tabs.update(job.tabId, { muted });
+  });
+});
 
 // The toolbar icon is disabled by default (manifest) and enabled on YouTube tabs only.
 // Chrome forgets a tab's setting when it navigates, so leaving YouTube disables it again.

@@ -1,26 +1,21 @@
 const $ = (id) => document.getElementById(id);
 const send = (message) => chrome.runtime.sendMessage(message);
-const read = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, speed: 1 });
-const TAB_NAMES = { videos: 'videos', shorts: 'Shorts', streams: 'live streams' };
+const read = () => chrome.storage.local.get({ watched: {}, lists: {}, job: null, speed: 1, muted: true, limit: 0 });
+const TAB_NAMES = { videos: 'Videos', shorts: 'Shorts', streams: 'Live' };
 
 let key = null; // "@name/videos" when the current tab is a channel tab
+let tabId = null;
 let scanning = false;
 let found = 0;
 let problem = null; // [title, what to do]
 
-// "@name/streams" -> "@name live streams"
-const label = (channelKey) => {
-  const parts = channelKey.split('/');
-  const tab = parts.pop();
-  return `${decodeURIComponent(parts.at(-1))} ${TAB_NAMES[tab]}`;
-};
-
 function headline(job, list, left) {
   const progress = list ? `${list.length - left} of ${list.length} watched` : '';
   if (job) return [`Playing ${job.total - job.queue.length + 1} of ${job.total}`, progress];
-  if (scanning) return ['Finding videos', `${found} so far. Keep this popup open.`];
+  if (scanning) return ['Finding videos', `${found} so far. Stay on this tab. You can close this popup.`];
   if (problem) return problem;
   if (list) return [left ? `${left} left to watch` : 'All watched', progress];
+  if (key) return ['Not scanned yet', "Press Scan videos to find this tab's videos."];
   return ['No channel open', "Open a channel's Videos, Shorts or Live tab, then click this icon."];
 }
 
@@ -28,7 +23,7 @@ function drawMap(list, watched, current) {
   $('map').hidden = !list;
   if (!list) return;
   $('map').ariaLabel = `${list.length - unwatched(list, watched).length} of ${list.length} watched`;
-  $('map').replaceChildren(...mapSquares(list, watched, 240).map(({ ids, part }) => {
+  $('map').replaceChildren(...mapSquares(list, watched, 192).map(({ ids, part }) => {
     const square = document.createElement('i');
     square.style.setProperty('--part', part);
     if (ids.includes(current)) square.className = 'now';
@@ -37,14 +32,18 @@ function drawMap(list, watched, current) {
 }
 
 async function render() {
-  const { watched, lists, job, speed } = await read();
+  const { watched, lists, job, speed, muted, limit } = await read();
   const shown = job ? job.key : key;
-  const list = scanning ? null : lists[shown] ?? null;
+  const list = scanning ? null : lists[shown]?.slice(0, limit || undefined) ?? null;
   const left = list ? unwatched(list, watched).length : 0;
 
   [$('title').textContent, $('detail').textContent] = headline(job, list, left);
-  $('channel').hidden = !shown;
-  if (shown) $('channel').textContent = label(shown);
+  // "@name/streams" or "channel/UC…/videos": the name is second from the end, the tab last.
+  const [name, tab] = shown ? shown.split('/').slice(-2) : [];
+  $('channel').textContent = shown ? decodeURIComponent(name) : 'Channel Watcher';
+  $('tab').hidden = !shown;
+  $('tab').textContent = TAB_NAMES[tab] ?? '';
+  document.body.classList.toggle('busy', scanning && !job);
 
   $('thumb').hidden = !job;
   const picture = job ? `https://i.ytimg.com/vi/${job.queue[0]}/mqdefault.jpg` : '';
@@ -53,14 +52,30 @@ async function render() {
 
   document.querySelector(`input[value="${speed}"]`).checked = true;
   $('live-note').hidden = !shown?.endsWith('/streams');
+  $('muted').checked = muted;
+  $('amount').hidden = !key || Boolean(job);
+  if (document.activeElement !== $('limit')) $('limit').value = limit || '';
+  for (const preset of document.querySelectorAll('input[name="preset"]')) preset.checked = Number(preset.value) === limit;
+  $('less').disabled = limit <= 1; // 0 is "all": nothing to take away from
 
-  $('go').textContent = left === 1 ? 'Watch 1 video' : `Watch ${left} videos`;
+  $('scan').hidden = !key || Boolean(job);
+  $('scan').querySelector('span').textContent = scanning ? 'Stop scan' : list ? 'Scan again' : 'Scan videos';
+  $('scan').classList.toggle('primary', !scanning && !list);
+  $('go').querySelector('span').textContent = left === 1 ? 'Watch 1 video' : `Watch ${left} videos`;
   $('go').hidden = Boolean(job) || !left || Boolean(problem);
   $('skip').hidden = $('stop').hidden = !job;
 }
 
 for (const type of ['go', 'skip', 'stop']) $(type).onclick = () => send({ type, key });
 $('speeds').onchange = ({ target }) => chrome.storage.local.set({ speed: Number(target.value) });
+$('muted').onchange = ({ target }) => chrome.storage.local.set({ muted: target.checked });
+// Saved as you type, so the count and the Watch button always match the box.
+const saveLimit = (limit) => chrome.storage.local.set({ limit });
+$('limit').oninput = ({ target }) => saveLimit(Math.max(0, Math.floor(target.valueAsNumber) || 0));
+$('presets').onchange = ({ target }) => saveLimit(Number(target.value));
+$('less').onclick = async () => saveLimit(Math.max(1, (await read()).limit - 5));
+$('more').onclick = async () => saveLimit((await read()).limit + 5);
+$('scan').onclick = () => (scanning ? chrome.tabs.sendMessage(tabId, { type: 'stop-scan' }) : scanPage());
 
 chrome.storage.onChanged.addListener(render);
 chrome.runtime.onMessage.addListener((message) => {
@@ -69,22 +84,31 @@ chrome.runtime.onMessage.addListener((message) => {
   render();
 });
 
+// Starts a scan, or waits for the one already running in the tab.
+async function scanPage() {
+  scanning = true;
+  problem = null;
+  render();
+  try {
+    const count = await chrome.tabs.sendMessage(tabId, { type: 'scan' });
+    if (!count) problem = ['No videos found', 'This tab of the channel looks empty.'];
+  } catch {
+    problem = ["Can't read this page", 'Reload the page, then click the icon again.'];
+  }
+  scanning = false;
+  render();
+}
+
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  tabId = tab.id;
   key = tab.url ? channelTab(tab.url) : null;
-  if (key && !(await read()).job) {
-    scanning = true;
-    render();
-    try {
-      const ids = await chrome.tabs.sendMessage(tab.id, { type: 'scan' });
-      if (ids.length) await send({ type: 'found', key, ids });
-      else problem = ['No videos found', 'This tab of the channel looks empty.'];
-    } catch {
-      problem = ["Can't read this page", 'Reload the page, then click the icon again.'];
-    }
-    scanning = false;
-  }
   render();
+  // Nothing scans by itself. A scan started earlier is picked up again.
+  const status = key && await chrome.tabs.sendMessage(tabId, { type: 'scan-status' }).catch(() => null);
+  if (!status?.running) return;
+  found = status.found;
+  scanPage();
 }
 
 init();

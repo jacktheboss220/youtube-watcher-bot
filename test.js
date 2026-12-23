@@ -39,7 +39,7 @@ function start() {
   const log = [];
   const event = (name) => ({ addListener: (fn) => { listeners[name] = fn; } });
   const chrome = {
-    storage: { local: {
+    storage: { onChanged: event('changed'), local: {
       get: async (defaults) => structuredClone({ ...defaults, ...data }),
       set: async (values) => { Object.assign(data, structuredClone(values)); },
       remove: async (name) => { delete data[name]; },
@@ -52,7 +52,10 @@ function start() {
       onUpdated: event('updated'),
     },
     alarms: { create: async () => {}, clear: async () => {}, onAlarm: event('alarm') },
-    scripting: { executeScript: async () => { log.push('quality'); } },
+    scripting: { executeScript: async ({ func }) => {
+      if (func.name === 'forceLowestQuality') log.push('quality');
+      return [{ result: data.status }]; // what YouTube says about the page's video
+    } },
     runtime: { onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
   };
   const context = vm.createContext({ chrome, console, URL });
@@ -71,8 +74,13 @@ test('plays the queue one at a time and remembers what was watched', async () =>
   assert.equal(await send({ type: 'whoami', id: 'one' }, 7), true);
   assert.equal(await send({ type: 'whoami', id: 'one' }, 8), false);
 
+  data.muted = false; // the mute switch reaches the video already playing
+  listeners.changed({ muted: { newValue: false } });
+  await send({ type: 'none' });
+  assert.equal(log.at(-1).muted, false);
+
   await send({ type: 'watched', id: 'one' }, 8); // another tab cannot mark anything
-  assert.deepEqual(data.watched, undefined);
+  assert.deepEqual(data.watched, {});
   await send({ type: 'playing' }, 7);
   assert.equal(log.at(-1), 'quality');
   await send({ type: 'watched', id: 'one' }, 7);
@@ -87,8 +95,21 @@ test('plays the queue one at a time and remembers what was watched', async () =>
   assert.equal(log.at(-1), 'closed');
   assert.deepEqual(Object.keys(data.watched), ['one', 'three']);
 
+  data.limit = 1; // "only the first 1": that one is already watched, so nothing to play
+  await send({ type: 'go', key: '@a/videos' });
+  assert.equal(data.job, undefined);
+  data.limit = 2;
+
   await send({ type: 'go', key: '@a/videos' }); // only the unwatched one is queued again
   assert.deepEqual(data.job.queue, ['two']);
-  await send({ type: 'stop' });
+
+  data.status = 'UNPLAYABLE'; // members-only: move on at once, leave it unwatched
+  assert.equal(await send({ type: 'whoami', id: 'two' }, 7), false);
   assert.equal(data.job, undefined);
+  assert.equal(data.watched.two, undefined);
+
+  // What YouTube already shows as watched is recorded by the scan.
+  await send({ type: 'found', key: '@b/videos', ids: ['x', 'y'], seen: ['x'] }, 7);
+  assert.ok(data.watched.x);
+  assert.equal(data.watched.y, undefined);
 });

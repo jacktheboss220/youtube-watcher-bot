@@ -2,31 +2,66 @@ const GRID = 'ytd-browse:not([hidden]) ytd-rich-grid-renderer';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const tell = (message) => chrome.runtime.sendMessage(message);
 
-// Scroll the channel tab until YouTube stops loading more videos.
+let scanning = null;
+let stopScan = false;
+let found = 0;
+
+// YouTube's own red bar on a thumbnail: how much you have already watched (signed in, history on).
+const RED_BAR = '.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment, ytd-thumbnail-overlay-resume-playback-renderer #progress';
+
+// Scroll the channel tab until there are enough videos, YouTube stops loading more, or Stop is pressed.
+// The result is saved here, so the popup does not have to stay open.
 async function scan() {
+  const key = channelTab(location.href);
   const ids = new Set();
-  for (let idle = 0; idle < 8; idle++) {
+  const seen = new Set(); // already watched according to YouTube
+  let limit = 0; // only the first N videos of the tab; 0 = all
+  stopScan = false;
+  found = 0;
+  for (let idle = 0; idle < 8 && channelTab(location.href) === key; idle++) {
+    // YouTube stops drawing videos in a hidden tab, so wait until the user is back.
+    while (document.hidden && !stopScan) await sleep(500);
     const before = ids.size;
     for (const link of document.querySelectorAll(`${GRID} a[href]`)) {
       const id = videoId(link.getAttribute('href'));
-      if (id) ids.add(id);
+      if (!id) continue;
+      ids.add(id);
+      if (parseFloat(link.querySelector(RED_BAR)?.style.width) >= 90) seen.add(id);
     }
     if (ids.size > before) idle = 0;
-    tell({ type: 'progress', count: ids.size }).catch(() => {}); // popup may be closed
+    found = ids.size;
+    tell({ type: 'progress', count: found }).catch(() => {}); // popup may be closed
+    ({ limit } = await chrome.storage.local.get({ limit: 0 })); // can change while scanning
+    if (stopScan || (limit && ids.size >= limit)) break;
     if (ids.size && !document.querySelector(`${GRID} ytd-continuation-item-renderer`)) break;
     window.scrollTo(0, document.documentElement.scrollHeight);
     await sleep(1500);
   }
-  return [...ids];
+  const list = [...ids].slice(0, limit || undefined);
+  if (key && list.length) await tell({ type: 'found', key, ids: list, seen: list.filter((id) => seen.has(id)) });
+  return list.length;
 }
 
-let scanning = null;
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message.type === 'stop-scan') stopScan = true;
+  if (message.type === 'scan-status') reply({ running: Boolean(scanning), found });
   if (message.type !== 'scan') return;
   scanning ??= scan().finally(() => { scanning = null; });
   scanning.then(reply);
   return true;
 });
+
+// "Watched" badge (content.css) on the thumbnail of every video this extension has finished.
+let badged = {};
+chrome.storage.local.get({ watched: {} }).then((saved) => { badged = saved.watched; });
+chrome.storage.onChanged.addListener((changes) => { if (changes.watched) badged = changes.watched.newValue ?? {}; });
+// Rechecked every second: YouTube loads more while scrolling and reuses elements for other videos.
+setInterval(() => {
+  for (const link of document.querySelectorAll('a[href*="/watch?v="], a[href*="/shorts/"]')) {
+    const thumbnail = link.querySelector('img, yt-thumbnail-view-model'); // not the title links
+    link.toggleAttribute('data-cw-watched', Boolean(thumbnail && badged[videoId(link.getAttribute('href'))]));
+  }
+}, 1000);
 
 // Only used in the watcher tab. Media events are not slowed down in background windows, timers are.
 function watch(id) {

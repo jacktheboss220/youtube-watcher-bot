@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const send = (message) => chrome.runtime.sendMessage(message);
-const read = () => chrome.storage.local.get({ watched: {}, lists: {}, lengths: {}, job: null, speed: 1, muted: true, limit: 0, quality: 'lowest' });
+const read = () => chrome.storage.local.get({ watched: {}, lists: {}, lengths: {}, job: null, speed: 1, muted: true, limit: 0, quality: 'lowest', dislikeCount: false, autoLike: false });
 const TAB_NAMES = { videos: 'Videos', shorts: 'Shorts', streams: 'Live' };
 
 let key = null; // "@name/videos" when the current tab is a channel tab
@@ -8,6 +8,7 @@ let tabId = null;
 let scanning = false;
 let found = 0;
 let problem = null; // [title, what to do]
+let sure = false; // Reset asks for a second click
 
 function headline(job, list, left) {
   const progress = list ? `${list.length - left} of ${list.length} watched` : '';
@@ -39,12 +40,12 @@ function drawTimes(shown, list, watched, lengths, job, speed) {
   const done = formatTime(totalSeconds(list ? list.filter((id) => watched[id]) : [], lengths, guess));
   $('done-time').textContent = done && `${done} watched`;
   // All channels together: only videos whose length is known.
-  const all = formatTime(totalSeconds(Object.keys(watched).filter((id) => lengths[id]), lengths));
+  const all = formatTime(totalSeconds(Object.keys(watched).filter((id) => watched[id] && lengths[id]), lengths));
   $('total').textContent = all && `${all} watched in all`;
 }
 
 async function render() {
-  const { watched, lists, lengths, job, speed, muted, limit, quality } = await read();
+  const { watched, lists, lengths, job, speed, muted, limit, quality, dislikeCount, autoLike } = await read();
   const shown = job ? job.key : key;
   const list = scanning ? null : lists[shown]?.slice(0, limit || undefined) ?? null;
   const left = list ? unwatched(list, watched).length : 0;
@@ -68,6 +69,8 @@ async function render() {
   $('premium-note').hidden = quality !== 'premium';
   $('live-note').hidden = !shown?.endsWith('/streams');
   $('muted').checked = muted;
+  $('dislikeCount').checked = dislikeCount;
+  $('autoLike').checked = autoLike;
   $('amount').hidden = !key || Boolean(job);
   if (document.activeElement !== $('limit')) $('limit').value = limit || '';
   for (const preset of document.querySelectorAll('input[name="preset"]')) preset.checked = Number(preset.value) === limit;
@@ -79,11 +82,23 @@ async function render() {
   $('go').querySelector('span').textContent = left === 1 ? 'Watch 1 video' : `Watch ${left} videos`;
   $('go').hidden = Boolean(job) || !left || Boolean(problem);
   $('skip').hidden = $('stop').hidden = !job;
+
+  // Unmarked ones (0) count too: Reset is also how a scan may mark them again.
+  const known = shown ? channelIds(lists, shown).filter((id) => id in watched).length : 0;
+  $('reset').hidden = !key || Boolean(job) || scanning || !known;
+  $('reset').textContent = sure ? `Click again to reset ${known}` : 'Reset channel';
 }
 
 for (const type of ['go', 'skip', 'stop']) $(type).onclick = () => send({ type, key });
+$('reset').onclick = () => {
+  if (sure) send({ type: 'reset', key });
+  sure = !sure;
+  render();
+};
 $('speeds').onchange = ({ target }) => chrome.storage.local.set({ speed: Number(target.value) });
 $('muted').onchange = ({ target }) => chrome.storage.local.set({ muted: target.checked });
+$('dislikeCount').onchange = ({ target }) => chrome.storage.local.set({ dislikeCount: target.checked });
+$('autoLike').onchange = ({ target }) => chrome.storage.local.set({ autoLike: target.checked });
 $('qualities').onchange = ({ target }) => chrome.storage.local.set({ quality: target.value });
 // Saved as you type, so the count and the Watch button always match the box.
 const saveLimit = (limit) => chrome.storage.local.set({ limit });

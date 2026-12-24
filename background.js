@@ -1,9 +1,9 @@
 importScripts('lib.js');
 
-// Storage: watched {videoId: time}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId},
-// lengths {videoId: seconds}, speed, muted, limit, quality
+// Storage: watched {videoId: time, or 0 if you unmarked it}, lists {"@name/videos": [ids]}, job {key, queue, total, tabId},
+// lengths {videoId: seconds}, speed, muted, limit, quality, autoLike
 const STUCK = 'stuck';
-const get = () => chrome.storage.local.get({ watched: {}, lists: {}, lengths: {}, job: null, muted: true, limit: 0, quality: 'lowest' });
+const get = () => chrome.storage.local.get({ watched: {}, lists: {}, lengths: {}, job: null, muted: true, limit: 0, quality: 'lowest', autoLike: false });
 
 // One change at a time, so two events never overwrite each other's storage writes.
 let chain = Promise.resolve();
@@ -73,7 +73,7 @@ async function applyQuality(tabId) {
 const CANNOT_PLAY = ['UNPLAYABLE', 'ERROR', 'LIVE_STREAM_OFFLINE'];
 
 async function handle(message, sender) {
-  const { job, lists, watched, lengths } = await get();
+  const { job, lists, watched, lengths, autoLike } = await get();
   const mine = Boolean(job) && sender.tab?.id === job.tabId;
   const current = mine && message.id === job.queue[0];
 
@@ -86,6 +86,8 @@ async function handle(message, sender) {
   }
   if (message.type === 'watched' && current) {
     if (message.length) await chrome.storage.local.set({ lengths: { ...lengths, [message.id]: message.length } });
+    // A failed like must not stop the queue. The wait lets a like reach YouTube before the page is left.
+    if (autoLike && await inPage(job.tabId, clickLike, true).catch(() => false)) await new Promise((resolve) => setTimeout(resolve, 2000));
     await next(true);
   }
   if (message.type === 'playing' && mine) {
@@ -104,12 +106,55 @@ async function handle(message, sender) {
   if (message.type === 'go') await go(message.key);
   if (message.type === 'skip') await next(false);
   if (message.type === 'stop') await stop();
+  if (message.type === 'reset') {
+    // Forgotten, not unmarked: the next scan marks what YouTube shows as watched again.
+    const gone = new Set(channelIds(lists, message.key));
+    await chrome.storage.local.set({ watched: Object.fromEntries(Object.entries(watched).filter(([id]) => !gone.has(id))) });
+  }
+}
+
+// Counts come from returnyoutubedislike.com, which therefore learns which videos you open.
+async function dislikes(id) {
+  const response = await fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${id}`);
+  return response.ok ? (await response.json()).dislikes : null;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  serial(() => handle(message, sender)).then(reply, (error) => { console.error(error); reply(); });
+  // The dislike lookup changes nothing, and a slow server must not hold up Skip or Stop.
+  const task = message.type === 'dislikes' ? dislikes(message.id) : serial(() => handle(message, sender));
+  task.then(reply, (error) => { console.error(error); reply(); });
   return true;
 });
+
+// Runs in the page. Clicks YouTube's own button, so a second press takes the like back.
+// onlyAdd: leave the button alone unless it is clearly not liked yet.
+function clickLike(onlyAdd) {
+  const button = document.querySelector('ytd-watch-metadata like-button-view-model button');
+  if (!button || (onlyAdd && button.ariaPressed !== 'false')) return false;
+  button.click();
+  return true;
+}
+
+chrome.commands.onCommand.addListener((command, tab) => serial(async () => {
+  if (command === 'skip') await next(false);
+  if (command === 'stop') await stop();
+  if (command === 'like') {
+    // The video you are looking at, else the one playing.
+    const { job } = await get();
+    const tabId = tab?.url?.startsWith('https://www.youtube.com/watch') ? tab.id : job?.tabId;
+    if (tabId) await inPage(tabId, clickLike);
+  }
+}));
+
+// Right-click a thumbnail or a video page.
+chrome.runtime.onInstalled.addListener(() => chrome.contextMenus.create({
+  id: 'unmark', title: 'Mark as not watched', contexts: ['link', 'page'], documentUrlPatterns: ['https://www.youtube.com/*'],
+}));
+chrome.contextMenus.onClicked.addListener(({ linkUrl, pageUrl }) => serial(async () => {
+  const id = videoId(linkUrl ?? pageUrl);
+  const { watched } = await get();
+  if (id) await chrome.storage.local.set({ watched: unmark(watched, [id]) });
+}));
 
 chrome.alarms.onAlarm.addListener(({ name }) => {
   if (name === STUCK) serial(() => next(false));

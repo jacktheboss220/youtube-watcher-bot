@@ -13,10 +13,14 @@ Channel Watcher is a Chrome extension that plays the unwatched videos, Shorts, o
 - Marks a video watched after 90% has played, or when it ends (live streams only when they end)
 - Counts videos that YouTube already shows as watched
 - Puts a "✓ Watched" badge on thumbnails of watched videos
+- Unmarks a video (right-click its thumbnail or page, **Mark as not watched**) and can forget a whole channel (**Reset channel** in the popup)
+- Can show the dislike count on video pages (not Shorts pages); off until you turn on **Dislike count** in the popup. Uses [Return YouTube Dislike](https://returnyoutubedislike.com)
+- Keyboard shortcuts: **Alt+Shift+K** skips, **Alt+Shift+Q** stops, **Alt+Shift+L** likes or unlikes the video in front, else the one playing
 - Shows how long the remaining videos will take at your speed, and how much you have watched (≈ means estimated; Shorts show no length, so unknown ones count as 1 minute)
 - Skips videos that cannot play, such as members-only, removed, or upcoming ones
 - Does not skip ads; ad time is not counted
-- Does not like, comment, or subscribe
+- Can like each video the watcher finishes; off until you turn on **Like finished videos** in the popup
+- Otherwise likes only when you press the shortcut; does not comment or subscribe
 - The toolbar icon works on YouTube only
 
 ## Install locally
@@ -40,6 +44,11 @@ Videos play in the order the page shows. For oldest first, pick **Oldest** on th
 
 ## Good to know
 
+- To change a shortcut, open `chrome://extensions/shortcuts`. Liking needs you to be signed in to YouTube.
+- **Like finished videos** needs you to be signed in, never removes a like, and leaves skipped videos alone. YouTube's fake engagement policy covers automated likes: it can remove them or act on your account.
+- Dislike counts are estimates. While the switch is on, the ID of each video you open is sent to returnyoutubedislikeapi.com.
+- A video you unmarked by right-click stays unwatched until the extension plays it through again, even if YouTube shows its red bar.
+- **Reset channel** forgets what the extension recorded. **Scan again** then marks videos with YouTube's red bar as watched again.
 - The watched list is stored in Chrome on this computer. Removing the extension erases it; reloading keeps it.
 - Videos you watched outside the extension are picked up by a scan only when YouTube shows its red progress bar on them: you need to be signed in with watch history on. Shorts usually have no bar.
 - A video that stalls halfway, or a stream that never ends, needs **Skip video**.

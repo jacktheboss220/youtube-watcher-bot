@@ -8,12 +8,15 @@
     :root { --bg: #131821; --card: #1c232f; --ink: #e9eef5; --muted: #9dabbc; --line: #2f3947; --empty: #2c3542; --seen: #7ea2ff; --seen-hover: #9ab6ff; --on-seen: #0f1726; --soft: #25314a; --now: #ffb43d; --danger: #ff8d82; }
   }
   * { box-sizing: border-box; }
-  body { width: 340px; margin: 0; padding: 12px 14px; background: var(--bg); color: var(--ink); font: 13px/1.45 "Segoe UI Variable Text", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  body { width: 660px; display: grid; grid-template-columns: 1fr 1fr; align-items: start; column-gap: 14px; margin: 0; padding: 12px 14px; background: var(--bg); color: var(--ink); font: 13px/1.45 "Segoe UI Variable Text", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   [hidden] { display: none !important; }
+  ::-webkit-scrollbar { width: 1px; height: 1px; }
+  ::-webkit-scrollbar-thumb { background: var(--muted); }
+  .column { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   p { margin: 0; }
   svg { flex: none; width: 16px; height: 16px; fill: currentColor; }
 
-  header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
   #who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   #channel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
   #total, #done-time { color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -21,20 +24,20 @@
   #left-time { font-size: 14px; white-space: nowrap; }
   #tab { padding: 2px 10px; border-radius: 99px; background: var(--soft); color: var(--seen); font-size: 12px; font-weight: 600; }
 
-  #thumb { display: block; width: 100%; aspect-ratio: 21 / 9; object-fit: cover; margin-bottom: 10px; border-radius: 14px; background: var(--empty); }
+  #thumb { display: block; width: 100%; aspect-ratio: 21 / 9; object-fit: cover; border-radius: 14px; background: var(--empty); }
   main { padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
   h1 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 21px/1.25 "Segoe UI Variable Display", system-ui, sans-serif; }
   .busy h1::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--seen); border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { .busy h1::before { animation: none; } }
-  #detail, legend small { color: var(--muted); }
-  legend small { margin-left: 6px; font-weight: 400; }
+  #detail, legend small, .switch small { color: var(--muted); }
+  legend small, .switch small { margin-left: 6px; font-weight: 400; }
   #qualities .choices span { font-size: 12px; }
   #map { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin-top: 12px; }
   #map i { aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--seen) calc(var(--part) * 100%), var(--empty)); }
   #map i.now { background: var(--now); }
 
-  fieldset { margin: 10px 0 0; padding: 0; border: 0; }
+  fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
   .choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
   .choices input { position: absolute; opacity: 0; pointer-events: none; }
@@ -57,17 +60,18 @@
   #limit::-webkit-inner-spin-button { appearance: none; }
   #limit:focus-visible { outline: 2px solid var(--now); outline-offset: -2px; }
 
-  #mute { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-weight: 600; cursor: pointer; }
-  #muted { appearance: none; width: 38px; height: 22px; margin: 0; border-radius: 11px; background: radial-gradient(circle at 11px 11px, #fff 8px, transparent 9px) var(--muted); cursor: pointer; }
-  #muted:checked { background: radial-gradient(circle at 27px 11px, var(--on-seen) 8px, transparent 9px) var(--seen); }
-  #muted:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+  .switch { display: flex; justify-content: space-between; align-items: center; font-weight: 600; cursor: pointer; }
+  .switch input { flex: none; appearance: none; width: 38px; height: 22px; margin: 0; border-radius: 11px; background: radial-gradient(circle at 11px 11px, #fff 8px, transparent 9px) var(--muted); cursor: pointer; }
+  .switch input:checked { background: radial-gradient(circle at 27px 11px, var(--on-seen) 8px, transparent 9px) var(--seen); }
+  .switch input:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
 
-  #actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #actions { display: flex; flex-wrap: wrap; gap: 8px; }
   #actions button { flex: 1 1 100%; height: 42px; }
   #actions #skip, #actions #stop { flex: 1 1 0; }
   #actions button.primary { border-color: var(--seen); background: var(--seen); color: var(--on-seen); font-size: 14px; }
   #actions button.primary:hover { border-color: var(--seen-hover); background: var(--seen-hover); }
-  #stop { color: var(--danger); }
+  #stop, #reset { color: var(--danger); }
+  #actions #reset { height: 32px; }
 </style>
 
 <header>
@@ -75,6 +79,7 @@
   <span id="who"><span id="channel">Channel Watcher</span><span id="total"></span></span>
   <span id="tab" hidden></span>
 </header>
+<div class="column">
 <img id="thumb" alt="Thumbnail of the video now playing" hidden>
 <main>
   <div role="status">
@@ -83,6 +88,15 @@
   </div>
   <div id="map" role="img" hidden></div>
 </main>
+<div id="actions">
+  <button id="go" class="primary" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg><span></span></button>
+  <button id="scan" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2a5 5 0 1 0 3.1 8.9l2.7 2.8 1-1-2.8-2.7A5 5 0 0 0 7 2zm0 1.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8z"/></svg><span></span></button>
+  <button id="skip" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v10l7-5zm8 0h2v10h-2z"/></svg><span>Skip video</span></button>
+  <button id="stop" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg><span>Stop</span></button>
+  <button id="reset" hidden></button>
+</div>
+</div>
+<div class="column">
 <fieldset id="amount" hidden>
   <legend>First videos on the page</legend>
   <div class="choices" id="presets">
@@ -121,12 +135,9 @@
     <label title="2160p"><input type="radio" name="quality" value="hd2160"><span>4K</span></label>
   </div>
 </fieldset>
-<label id="mute">Mute videos <input type="checkbox" role="switch" id="muted"></label>
-<div id="actions">
-  <button id="go" class="primary" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg><span></span></button>
-  <button id="scan" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2a5 5 0 1 0 3.1 8.9l2.7 2.8 1-1-2.8-2.7A5 5 0 0 0 7 2zm0 1.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8z"/></svg><span></span></button>
-  <button id="skip" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v10l7-5zm8 0h2v10h-2z"/></svg><span>Skip video</span></button>
-  <button id="stop" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg><span>Stop</span></button>
+<label class="switch">Mute videos <input type="checkbox" role="switch" id="muted"></label>
+<label class="switch" title="YouTube can remove automated likes or act on your account"><span>Like finished videos <small>may break YouTube rules</small></span> <input type="checkbox" role="switch" id="autoLike"></label>
+<label class="switch" title="Sends the ID of each video you open to returnyoutubedislikeapi.com"><span>Dislike count <small>via returnyoutubedislike.com</small></span> <input type="checkbox" role="switch" id="dislikeCount"></label>
 </div>
 <script src="lib.js"></script>
 <script src="popup.js"></script>

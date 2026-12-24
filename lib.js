@@ -12,6 +12,15 @@ const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 
 const unwatched = (ids, watched) => ids.filter((id) => !watched[id]);
 
+// Every scanned video of the channel this list belongs to (its Videos, Shorts and Live tabs).
+const channelIds = (lists, key) => {
+  const channel = key.slice(0, key.lastIndexOf('/') + 1);
+  return [...new Set(Object.keys(lists).filter((k) => k.startsWith(channel)).flatMap((k) => lists[k]))];
+};
+
+// Unmarked videos are kept as 0, not removed, so a scan does not mark them again from YouTube's red bar.
+const unmark = (watched, ids) => ({ ...watched, ...Object.fromEntries(ids.filter((id) => watched[id]).map((id) => [id, 0])) });
+
 // A live stream has no fixed length, so only reaching its end counts.
 const isWatched = ({ played, duration, ended, live }) =>
   ended || (!live && duration > 0 && played >= duration * 0.9);
@@ -59,4 +68,4 @@ const pickQuality = (offered, wanted) => {
   return best ? { quality: best.quality, formatId: null } : null;
 };
 
-if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares, pickQuality, parseLength, totalSeconds, formatTime };
+if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares, pickQuality, parseLength, totalSeconds, formatTime, channelIds, unmark };

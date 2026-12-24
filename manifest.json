@@ -3,8 +3,13 @@
   "name": "Channel Watcher",
   "version": "1.0",
   "description": "Plays a channel's unwatched videos one at a time and remembers which are done.",
-  "permissions": ["storage", "alarms", "scripting"],
-  "host_permissions": ["https://www.youtube.com/*"],
+  "permissions": ["storage", "alarms", "scripting", "contextMenus"],
+  "host_permissions": ["https://www.youtube.com/*", "https://returnyoutubedislikeapi.com/*"],
+  "commands": {
+    "skip": { "suggested_key": { "default": "Alt+Shift+K" }, "description": "Skip the playing video" },
+    "stop": { "suggested_key": { "default": "Alt+Shift+Q" }, "description": "Stop watching" },
+    "like": { "suggested_key": { "default": "Alt+Shift+L" }, "description": "Like or unlike the video" }
+  },
   "background": { "service_worker": "background.js" },
   "content_scripts": [{ "matches": ["https://www.youtube.com/*"], "js": ["lib.js", "content.js"], "css": ["content.css"] }],
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },

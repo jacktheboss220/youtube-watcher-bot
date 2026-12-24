@@ -75,14 +75,18 @@ function start() {
       onUpdated: event('updated'),
     },
     alarms: { create: async () => {}, clear: async () => {}, onAlarm: event('alarm') },
-    scripting: { executeScript: async ({ func, args }) => {
+    scripting: { executeScript: async ({ target, func, args }) => {
       if (func.name === 'readQualities') return [{ result: [{ quality: 'hd720', qualityLabel: '720p' }, { quality: 'tiny', qualityLabel: '144p' }] }];
       if (func.name === 'setQuality') { log.push(`quality ${args[0]}`); return [{}]; }
+      if (func.name === 'clickLike') { log.push(`like ${target.tabId}${args[0] ? ' only-add' : ''}`); return [{ result: true }]; }
       return [{ result: data.status }]; // what YouTube says about the page's video
     } },
     runtime: { onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
+    commands: { onCommand: event('command') },
+    contextMenus: { onClicked: event('menu'), create: () => {} },
   };
-  const context = vm.createContext({ chrome, console, URL });
+  const fetch = async () => ({ ok: true, json: async () => ({ dislikes: 5 }) });
+  const context = vm.createContext({ chrome, console, URL, fetch, setTimeout: (done) => done() });
   context.importScripts = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
   context.importScripts('background.js');
   const send = (message, tabId) => new Promise((reply) => listeners.message(message, tabId ? { tab: { id: tabId } } : {}, reply));
@@ -142,4 +146,50 @@ test('plays the queue one at a time and remembers what was watched', async () =>
   await send({ type: 'found', key: '@b/videos', ids: ['x', 'y'], seen: ['x'] }, 7);
   assert.ok(data.watched.x);
   assert.equal(data.watched.y, undefined);
+});
+
+test('an unmarked video stays unwatched; a reset channel is read from YouTube again', async () => {
+  const { data, listeners, send } = start();
+  const scan = (key, id) => send({ type: 'found', key, ids: [id], seen: [id] });
+  await scan('@a/videos', 'aaaaaaaaaaa');
+  await scan('@a/shorts', 'bbbbbbbbbbb');
+  await scan('@b/videos', 'ccccccccccc');
+
+  await listeners.menu({ linkUrl: lib.watchUrl('aaaaaaaaaaa'), pageUrl: 'https://www.youtube.com/@a' });
+  assert.equal(data.watched.aaaaaaaaaaa, 0);
+  await scan('@a/videos', 'aaaaaaaaaaa');
+  assert.equal(data.watched.aaaaaaaaaaa, 0);
+
+  await send({ type: 'reset', key: '@a/videos' }); // the whole channel, no other one
+  assert.deepEqual(Object.keys(data.watched), ['ccccccccccc']);
+  await scan('@a/videos', 'aaaaaaaaaaa');
+  assert.ok(data.watched.aaaaaaaaaaa);
+});
+
+test('shortcuts like, skip and stop; dislikes are looked up', async () => {
+  const { data, listeners, log, send } = start();
+  await send({ type: 'found', key: '@a/videos', ids: ['one', 'two'] });
+  await send({ type: 'go', key: '@a/videos' });
+  await listeners.command('like'); // no video in front: the playing one
+  await listeners.command('like', { id: 3, url: lib.watchUrl('zzzzzzzzzzz') });
+  assert.deepEqual(log.filter((entry) => String(entry).startsWith('like')), ['like 7', 'like 3']);
+  await listeners.command('skip');
+  assert.deepEqual(data.job.queue, ['two']);
+  await listeners.command('stop');
+  assert.equal(data.job, undefined);
+  assert.equal(await send({ type: 'dislikes', id: 'zzzzzzzzzzz' }), 5);
+});
+
+test('likes a finished video only when switched on, before leaving it', async () => {
+  const { data, log, send } = start();
+  await send({ type: 'found', key: '@a/videos', ids: ['one', 'two', 'three'] });
+  await send({ type: 'go', key: '@a/videos' });
+  await send({ type: 'watched', id: 'one' }, 7);
+  assert.ok(!log.includes('like 7 only-add')); // off by default
+
+  data.autoLike = true;
+  await send({ type: 'skip' }); // a skipped video is not liked
+  assert.ok(!log.includes('like 7 only-add'));
+  await send({ type: 'watched', id: 'three' }, 7);
+  assert.deepEqual(log.slice(-2), ['like 7 only-add', 'closed']);
 });

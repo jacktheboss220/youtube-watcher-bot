@@ -11,3 +11,14 @@ a[data-cw-watched]::after {
   font: 600 12px/16px system-ui, sans-serif;
   pointer-events: none;
 }
+
+/* YouTube's dislike button is icon-only and fixed width: widen it for the count. */
+button[data-cw-dislikes] {
+  width: auto !important;
+  padding: 0 16px 0 12px !important;
+}
+
+button[data-cw-dislikes]::after {
+  content: attr(data-cw-dislikes);
+  margin-left: 6px;
+}

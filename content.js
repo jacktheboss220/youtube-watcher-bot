@@ -59,8 +59,31 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 let badged = {};
 chrome.storage.local.get({ watched: {} }).then((saved) => { badged = saved.watched; });
 chrome.storage.onChanged.addListener((changes) => { if (changes.watched) badged = changes.watched.newValue ?? {}; });
+// Dislike count inside YouTube's button (content.css), looked up once per video.
+// Off until the popup's switch is on: the lookup tells a third party which video you opened.
+const compact = new Intl.NumberFormat('en', { notation: 'compact' });
+let showCount = false;
+chrome.storage.local.get({ dislikeCount: false }).then((saved) => { showCount = saved.dislikeCount; });
+chrome.storage.onChanged.addListener((changes) => { if (changes.dislikeCount) showCount = changes.dislikeCount.newValue; });
+let dislikesFor = null;
+let dislikes = '';
+function showDislikes() {
+  const id = showCount && location.pathname === '/watch' && videoId(location.href);
+  if (id && id !== dislikesFor) {
+    dislikesFor = id;
+    dislikes = '';
+    tell({ type: 'dislikes', id }).then((count) => {
+      if (dislikesFor === id && Number.isFinite(count)) dislikes = compact.format(count);
+    }).catch(() => {}); // the extension was reloaded
+  }
+  const button = document.querySelector('ytd-watch-metadata dislike-button-view-model button');
+  if (id && dislikes) button?.setAttribute('data-cw-dislikes', dislikes);
+  else button?.removeAttribute('data-cw-dislikes');
+}
+
 // Rechecked every second: YouTube loads more while scrolling and reuses elements for other videos.
 setInterval(() => {
+  showDislikes();
   for (const link of document.querySelectorAll('a[href*="/watch?v="], a[href*="/shorts/"]')) {
     const thumbnail = link.querySelector('img, yt-thumbnail-view-model'); // not the title links
     link.toggleAttribute('data-cw-watched', Boolean(thumbnail && badged[videoId(link.getAttribute('href'))]));

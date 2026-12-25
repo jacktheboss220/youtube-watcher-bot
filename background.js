@@ -72,6 +72,11 @@ async function applyQuality(tabId) {
 // LOGIN_REQUIRED is left to the 2-minute timer: the bot check uses it too, and would empty the queue.
 const CANNOT_PLAY = ['UNPLAYABLE', 'ERROR', 'LIVE_STREAM_OFFLINE'];
 
+// A failed like must not stop anything. The wait lets a like reach YouTube before the page is left.
+async function likeFinished(tabId) {
+  if (await inPage(tabId, clickLike, true).catch(() => false)) await new Promise((resolve) => setTimeout(resolve, 2000));
+}
+
 async function handle(message, sender) {
   const { job, lists, watched, lengths, autoLike } = await get();
   const mine = Boolean(job) && sender.tab?.id === job.tabId;
@@ -86,9 +91,15 @@ async function handle(message, sender) {
   }
   if (message.type === 'watched' && current) {
     if (message.length) await chrome.storage.local.set({ lengths: { ...lengths, [message.id]: message.length } });
-    // A failed like must not stop the queue. The wait lets a like reach YouTube before the page is left.
-    if (autoLike && await inPage(job.tabId, clickLike, true).catch(() => false)) await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (autoLike) await likeFinished(job.tabId);
     await next(true);
+  }
+  // A live the user opened and asked to have closed is over.
+  if (message.type === 'live-over' && sender.tab) {
+    await chrome.storage.local.set({ watched: { ...watched, [message.id]: Date.now() } });
+    if (autoLike) await likeFinished(sender.tab.id);
+    if (message.what !== 'browser') await chrome.tabs.remove(sender.tab.id).catch(() => {});
+    else for (const { id } of await chrome.windows.getAll()) await chrome.windows.remove(id).catch(() => {});
   }
   if (message.type === 'playing' && mine) {
     await chrome.alarms.clear(STUCK);

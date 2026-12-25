@@ -17,6 +17,7 @@ Channel Watcher is a Chrome extension that plays the unwatched videos, Shorts, o
 - Can show the dislike count on video pages (not Shorts pages); off until you turn on **Dislike count** in the popup. Uses [Return YouTube Dislike](https://returnyoutubedislike.com)
 - Keyboard shortcuts: **Alt+Shift+K** skips, **Alt+Shift+Q** stops, **Alt+Shift+L** likes or unlikes the video in front, else the one playing
 - Shows how long the remaining videos will take at your speed, and how much you have watched (≈ means estimated; Shorts show no length, so unknown ones count as 1 minute)
+- Closes the tab, or the whole browser, when a live stream you opened yourself ends
 - Skips videos that cannot play, such as members-only, removed, or upcoming ones
 - Does not skip ads; ad time is not counted
 - Can like each video the watcher finishes; off until you turn on **Like finished videos** in the popup
@@ -41,6 +42,12 @@ After updating the code, click the reload icon on the extension's card, then rel
 4. Click **Watch**. Use **Skip video** or **Stop** while it plays.
 
 Videos play in the order the page shows. For oldest first, pick **Oldest** on the channel page before scanning.
+
+## Close when a live ends
+
+Open a live stream, click the extension icon, then **Close tab when live ends** or **Close browser when live ends**. Keep that live open in the tab: moving to another video cancels it, and so does reloading the page.
+
+It closes only once YouTube says the broadcast is over: when playback reaches the end, or after about a minute with nothing playing (a paused or frozen player). The stream then counts as watched, and is liked if **Like finished videos** is on. **Close browser** closes every Chrome window, so save unfinished work in other tabs first.
 
 ## Good to know
 

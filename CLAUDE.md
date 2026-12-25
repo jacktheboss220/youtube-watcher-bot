@@ -29,14 +29,16 @@ The tests use a fake `chrome` API and do not cover `content.js` or `popup.js`. T
 
 | From | To | Types |
 |---|---|---|
-| popup | content script | `scan`, `stop-scan`, `scan-status` |
+| popup | content script | `scan`, `stop-scan`, `scan-status`, `live-status`, `close-live` |
 | content script | popup | `progress` |
-| content script | service worker | `found`, `whoami`, `watched`, `playing`, `dislikes` |
+| content script | service worker | `found`, `whoami`, `watched`, `playing`, `dislikes`, `live-over` |
 | popup | service worker | `go`, `skip`, `stop`, `reset` |
 
 The service worker also takes keyboard shortcuts (`commands` in the manifest) and the "Mark as not watched" context menu.
 
 **Playback loop**: `go` opens a separate window and stores a `job`. `load()` navigates that tab to the head of the queue, so the content script starts fresh for every video. It sends `whoami`, and only the job's tab showing the head of the queue gets `true` and runs `watch()`. `watch()` reports `watched`, and `next()` loads the following one. A `chrome.alarms` timer skips videos that never start.
+
+**Close when a live ends** works on a tab the user opened, not the watcher tab. The content script holds the armed state (a reload drops it), and sends `live-over` only when the fetched watch page has an `endTimestamp` (`liveEnded`): the player's `ended` event, or a minute without progress, is just the cue to ask.
 
 **Service worker rules**:
 

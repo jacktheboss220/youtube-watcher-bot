@@ -25,6 +25,9 @@ const unmark = (watched, ids) => ({ ...watched, ...Object.fromEntries(ids.filter
 const isWatched = ({ played, duration, ended, live }) =>
   ended || (!live && duration > 0 && played >= duration * 0.9);
 
+// Whether a watch page's HTML says its live broadcast is over. Running and upcoming ones have no end time.
+const liveEnded = (html) => /"liveBroadcastDetails":\{[^}]*"endTimestamp"/.test(html);
+
 // Splits the list into at most `max` squares for the popup's map. part = share of that square watched.
 const mapSquares = (ids, watched, max) => {
   const count = Math.min(ids.length, max);
@@ -68,4 +71,4 @@ const pickQuality = (offered, wanted) => {
   return best ? { quality: best.quality, formatId: null } : null;
 };
 
-if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares, pickQuality, parseLength, totalSeconds, formatTime, channelIds, unmark };
+if (typeof module !== 'undefined') module.exports = { channelTab, videoId, watchUrl, unwatched, isWatched, mapSquares, pickQuality, parseLength, totalSeconds, formatTime, channelIds, unmark, liveEnded };

@@ -46,7 +46,45 @@ async function scan() {
   return list.length;
 }
 
+// The popup's "close when this live ends" buttons, for a live you opened yourself.
+let watching = false; // this is the watcher tab
+let closing = null; // { id, what: 'tab' | 'browser' }
+let lastProgress = 0;
+
+// Taken from the page, not the address: a live also opens at /live/ID and /@name/live.
+const openVideo = () => document.querySelector('ytd-watch-flexy:not([hidden])')?.getAttribute('video-id') || null;
+const liveStatus = () => ({
+  live: !watching && Boolean(openVideo() && document.querySelector('#movie_player .ytp-time-display.ytp-live')),
+  what: closing?.what ?? null,
+});
+
+// The player alone is not trusted (ads end too, networks stall): YouTube has to say the broadcast is over.
+async function closeIfOver() {
+  const armed = closing;
+  if (!armed) return;
+  const page = await (await fetch(watchUrl(armed.id))).text();
+  if (closing !== armed || !liveEnded(page)) return;
+  closing = null;
+  await tell({ type: 'live-over', id: armed.id, what: armed.what });
+}
+const checkEnd = () => closeIfOver().catch(() => {}); // offline: the next check tries again
+
+document.addEventListener('timeupdate', ({ target }) => { if (target.closest?.('#movie_player')) lastProgress = Date.now(); }, true);
+document.addEventListener('ended', checkEnd, true);
+// "Video paused. Continue watching?"
+document.addEventListener('pause', () => setTimeout(() => {
+  if (!watching && !closing) return;
+  const button = document.querySelector('yt-confirm-dialog-renderer #confirm-button');
+  if (button?.checkVisibility()) button.click();
+}, 1000), true);
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message.type === 'live-status') reply(liveStatus());
+  if (message.type === 'close-live') {
+    closing = message.what && openVideo() ? { id: openVideo(), what: message.what } : null;
+    lastProgress = Date.now();
+    reply(liveStatus());
+  }
   if (message.type === 'stop-scan') stopScan = true;
   if (message.type === 'scan-status') reply({ running: Boolean(scanning), found });
   if (message.type !== 'scan') return;
@@ -84,6 +122,12 @@ function showDislikes() {
 // Rechecked every second: YouTube loads more while scrolling and reuses elements for other videos.
 setInterval(() => {
   showDislikes();
+  if (closing && openVideo() !== closing.id) closing = null; // moved to something else: forget it
+  // A player that freezes at the end may never say so: after a minute with nothing playing, ask.
+  if (closing && Date.now() - lastProgress > 60000) {
+    lastProgress = Date.now();
+    checkEnd();
+  }
   for (const link of document.querySelectorAll('a[href*="/watch?v="], a[href*="/shorts/"]')) {
     const thumbnail = link.querySelector('img, yt-thumbnail-view-model'); // not the title links
     link.toggleAttribute('data-cw-watched', Boolean(thumbnail && badged[videoId(link.getAttribute('href'))]));
@@ -92,6 +136,7 @@ setInterval(() => {
 
 // Only used in the watcher tab. Media events are not slowed down in background windows, timers are.
 function watch(id) {
+  watching = true;
   let played = 0;
   let last = null;
   let ad = null;
@@ -134,11 +179,6 @@ function watch(id) {
   document.addEventListener('ended', onProgress, true);
   document.addEventListener('playing', () => { started = true; }, true);
   document.addEventListener('canplay', ({ target }) => { if (!started && inPlayer(target)) start(target); }, true);
-  // "Video paused. Continue watching?"
-  document.addEventListener('pause', () => setTimeout(() => {
-    const button = document.querySelector('yt-confirm-dialog-renderer #confirm-button');
-    if (button?.checkVisibility()) button.click();
-  }, 1000), true);
 
   const video = document.querySelector('#movie_player video');
   if (video?.paused) start(video);

@@ -67,7 +67,11 @@ function start() {
       set: async (values) => { Object.assign(data, structuredClone(values)); },
       remove: async (name) => { delete data[name]; },
     } },
-    windows: { create: async () => ({ tabs: [{ id: 7 }] }) },
+    windows: {
+      create: async () => ({ tabs: [{ id: 7 }] }),
+      getAll: async () => [{ id: 1 }, { id: 2 }],
+      remove: async (id) => { log.push(`window ${id} closed`); },
+    },
     tabs: {
       update: async (id, change) => { log.push(change); },
       remove: async () => { log.push('closed'); },
@@ -192,4 +196,23 @@ test('likes a finished video only when switched on, before leaving it', async ()
   assert.ok(!log.includes('like 7 only-add'));
   await send({ type: 'watched', id: 'three' }, 7);
   assert.deepEqual(log.slice(-2), ['like 7 only-add', 'closed']);
+});
+
+test('a live is over only once it has an end time', () => {
+  const page = (details) => `x,"liveBroadcastDetails":{${details}},y`;
+  assert.ok(lib.liveEnded(page('"isLiveNow":false,"startTimestamp":"a","endTimestamp":"b"')));
+  assert.ok(!lib.liveEnded(page('"isLiveNow":true,"startTimestamp":"a"')));
+  assert.ok(!lib.liveEnded(page('"isLiveNow":false,"startTimestamp":"a"'))); // upcoming
+  assert.ok(!lib.liveEnded('"endTimestamp":"b"'));
+});
+
+test('a finished live closes its tab or the whole browser', async () => {
+  const { data, log, send } = start();
+  await send({ type: 'live-over', id: 'one', what: 'tab' }, 4);
+  assert.ok(data.watched.one);
+  assert.deepEqual(log, ['closed']); // not liked: the switch is off
+
+  data.autoLike = true;
+  await send({ type: 'live-over', id: 'two', what: 'browser' }, 4);
+  assert.deepEqual(log.slice(1), ['like 4 only-add', 'window 1 closed', 'window 2 closed']);
 });

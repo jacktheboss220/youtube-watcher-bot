@@ -9,12 +9,14 @@ let scanning = false;
 let found = 0;
 let problem = null; // [title, what to do]
 let sure = false; // Reset asks for a second click
+let live = null; // { live, what } when the current tab has a live that can be closed when it ends
 
 function headline(job, list, left) {
   const progress = list ? `${list.length - left} of ${list.length} watched` : '';
   if (job) return [`Playing ${job.total - job.queue.length + 1} of ${job.total}`, progress];
   if (scanning) return ['Finding videos', `${found} so far. Stay on this tab. You can close this popup.`];
   if (problem) return problem;
+  if (live) return ['Live stream open', live.what ? `The ${live.what} closes when it ends.` : 'Choose what closes when it ends.'];
   if (list) return [left ? `${left} left to watch` : 'All watched', progress];
   if (key) return ['Not scanned yet', "Press Scan videos to find this tab's videos."];
   return ['No channel open', "Open a channel's Videos, Shorts or Live tab, then click this icon."];
@@ -87,6 +89,23 @@ async function render() {
   const known = shown ? channelIds(lists, shown).filter((id) => id in watched).length : 0;
   $('reset').hidden = !key || Boolean(job) || scanning || !known;
   $('reset').textContent = sure ? `Click again to reset ${known}` : 'Reset channel';
+
+  for (const what of ['tab', 'browser']) {
+    const button = $(`close-${what}`);
+    button.hidden = !live;
+    button.classList.toggle('primary', live?.what === what);
+    button.textContent = live?.what === what ? `Cancel closing the ${what}` : `Close ${what} when live ends`;
+  }
+}
+
+// Also sets whether Chrome may unload the tab to save memory: an unloaded one could not close itself.
+for (const what of ['tab', 'browser']) {
+  $(`close-${what}`).onclick = async () => {
+    const wanted = live.what === what ? null : what;
+    await chrome.tabs.update(tabId, { autoDiscardable: !wanted });
+    live = await chrome.tabs.sendMessage(tabId, { type: 'close-live', what: wanted });
+    render();
+  };
 }
 
 for (const type of ['go', 'skip', 'stop']) $(type).onclick = () => send({ type, key });
@@ -135,6 +154,11 @@ async function init() {
   tabId = tab.id;
   key = tab.url ? channelTab(tab.url) : null;
   render();
+  const opened = !key && await chrome.tabs.sendMessage(tabId, { type: 'live-status' }).catch(() => null);
+  if (opened && (opened.live || opened.what)) {
+    live = opened;
+    render();
+  }
   // Nothing scans by itself. A scan started earlier is picked up again.
   const status = key && await chrome.tabs.sendMessage(tabId, { type: 'scan-status' }).catch(() => null);
   if (!status?.running) return;
